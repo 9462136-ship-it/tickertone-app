@@ -1,0 +1,11 @@
+{
+  "name": "TickerTone",
+  "short_name": "TickerTone",
+  "description": "TickerTone at tickertone.app. A simulated market tape, played as music in the browser.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "lang": "en"
+}
