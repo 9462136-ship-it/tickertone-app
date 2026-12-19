@@ -79,9 +79,9 @@ function startBells(c, bell) {
       lfoDepth.gain.value = bell.gains[k] * 0.5;
       lfo.connect(lfoDepth); lfoDepth.connect(g.gain);
       osc.connect(g); g.connect(c.high);
-      g.gain.setTargetAtTime(bell.gains[k] / bell.scale.length, c.ctx.currentTime, 2.0);
+      g.gain.setTargetAtTime(extrasDucked ? 0 : bell.gains[k] / bell.scale.length, c.ctx.currentTime, 2.0);
       osc.start(); lfo.start();
-      c.bells.push({ osc, gain: g, lfo });
+      c.bells.push({ osc, gain: g, lfo, level: (extrasDucked ? 0 : bell.gains[k] / bell.scale.length) });
     });
   });
 }
@@ -104,9 +104,9 @@ function startPulse(c, pulse) {
   const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = pulse.bandHz; bp.Q.value = 1.2;
   const g = ctx.createGain(); g.gain.value = 0;
   src.connect(bp); bp.connect(g); g.connect(c.out);
-  g.gain.setTargetAtTime(pulse.level, ctx.currentTime, 1.0);
+  g.gain.setTargetAtTime(extrasDucked ? 0 : pulse.level, ctx.currentTime, 1.0);
   src.start();
-  c.pulse = { src, gain: g };
+  c.pulse = { src, gain: g, level: pulse.level };
 }
 
 function applyTimbre(timbre) {
@@ -132,7 +132,31 @@ function applyTimbre(timbre) {
   if (timbre.bell) startBells(c, timbre.bell);
   if (timbre.pulse) startPulse(c, timbre.pulse);
   c.region = timbre.id;
+  extrasDucked = null;
+  syncExtrasToSolo();
   return true;
+}
+
+// Regional bells / pulse are injected after the desk mixer, so they must follow desk Solo:
+// while any desk is soloed they duck to silence, and they return when solo is released.
+let extrasDucked = null;
+function anyDeskSolo() {
+  const rt = window.__tickertone;
+  try {
+    if (rt && rt.sim && rt.sim.mixer) { for (const m of rt.sim.mixer.values()) if (m.solo) return true; }
+    const snap = rt && rt.engine && rt.engine.snapshot;
+    if (snap && Array.isArray(snap.desks) && snap.desks.some((d) => d.solo)) return true;
+  } catch {}
+  return false;
+}
+function syncExtrasToSolo() {
+  if (!chain) return;
+  const solo = anyDeskSolo();
+  if (solo === extrasDucked) return;
+  extrasDucked = solo;
+  const c = chain, t = c.ctx.currentTime, k = solo ? 0 : 1;
+  for (const b of c.bells) { try { b.gain.gain.setTargetAtTime(k * (b.level ?? 0), t, 0.15); } catch {} }
+  if (c.pulse) { try { c.pulse.gain.gain.setTargetAtTime(k * c.pulse.level, t, 0.15); } catch {} }
 }
 
 // ---------------- UI ----------------
@@ -255,6 +279,8 @@ function update(announce) {
   window.__tickertoneGlobalMarkets = detail;
   if (announce || prevRegion !== r.region) window.dispatchEvent(new CustomEvent("tickertone:regionchange", { detail }));
 }
+
+setInterval(syncExtrasToSolo, 120);
 
 function whenReady() {
   let tries = 0;

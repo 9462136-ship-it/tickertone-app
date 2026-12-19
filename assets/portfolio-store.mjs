@@ -1,18 +1,20 @@
 // TickerTone portfolio storage + validation (pure; usable in browser and Node tests).
-// New visitors start on the untouched "Sample Portfolio"; once they add, remove, or clear
-// anything it becomes "Your Portfolio". Up to 10 symbols, no login.
+// New visitors start on the untouched "My Sample Portfolio"; once they add, remove, or clear
+// anything it becomes "My Portfolio". Up to 10 symbols, no login.
 // Persisted in localStorage by portfolio-picker.mjs as { tickers, isCustomized }.
 
 export const PORTFOLIO_KEY = "tickertone_my_portfolio";
 export const MAX_TICKERS = 10;
-export const DEFAULT_SAMPLE_PORTFOLIO = ["SPCX", "NVDA", "^GSPC", "GC=F", "BTC-USD"];
+export const DEFAULT_SAMPLE_PORTFOLIO = ["NVDA", "SPCX", "BAC", "TSLA", "ORCL", "QCOM", "IONQ", "CCL", "BB", "MU"];
+// The previous 5-symbol starter set; visitors who never edited it move to the new starter set.
+const PREVIOUS_SAMPLE = ["SPCX", "NVDA", "^GSPC", "GC=F", "BTC-USD"];
 export const DEFAULT_PORTFOLIO = DEFAULT_SAMPLE_PORTFOLIO; // backward-compatible alias
 // What the previous build seeded for first-time visitors (never written unless edited).
 const LEGACY_SEED = ["SPCX"];
 
 export const SAMPLE_SUBTITLE = "Try listening to this sample mix — or clear it and add up to 10 of your own stocks, indices, futures, commodities, crypto, or FX.";
 export const CUSTOM_SUBTITLE = "Your picks, saved on this device. Add up to 10 stocks, indices, futures, commodities, crypto, or FX — or tap Reset sample to bring the sample mix back.";
-export function portfolioTitle(isCustomized) { return isCustomized ? "Your Portfolio" : "Sample Portfolio"; }
+export function portfolioTitle(isCustomized) { return isCustomized ? "My Portfolio" : "My Sample Portfolio"; }
 
 export const PRESETS = [
   { group: "Stocks", items: [["SPCX", "SpaceX"], ["NVDA", "Nvidia"]] },
@@ -72,7 +74,7 @@ export function parseStoredState(raw) {
   try { v = JSON.parse(raw); } catch { return sampleState(); }
   if (Array.isArray(v)) {
     const t = sanitizePortfolio(v, { fallbackToSeed: false });
-    if (sameList(t, LEGACY_SEED) || sameList(t, DEFAULT_SAMPLE_PORTFOLIO)) return sampleState();
+    if (sameList(t, LEGACY_SEED) || sameList(t, PREVIOUS_SAMPLE) || sameList(t, DEFAULT_SAMPLE_PORTFOLIO)) return sampleState();
     return { tickers: t, isCustomized: true };
   }
   if (v && typeof v === "object" && Array.isArray(v.tickers)) {

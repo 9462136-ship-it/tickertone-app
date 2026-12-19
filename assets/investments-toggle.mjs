@@ -4,7 +4,7 @@ import { parseStored as ttParsePortfolio, parseStoredState as ttParsePortfolioSt
 
 // TickerTone "Listen to your investments" top-of-page toggle (local, staged — not deployed).
 // Mirrors the pure logic in tickertone-regime-agent/investments-toggle.mjs.
-// Toggles the audio-routing regime between Broad Market and Your Investments (userId "john",
+// Toggles the audio-routing regime between Broad Market and Your Investments (anonymous local portfolio,
 // 10 seeded Robinhood stocks). Does not touch the Simulated / Live Tape feed choice:
 // ?mode=sim / ?mode=live are preserved; the investments mode then goes in ?audioMode=.
 // Other scripts can read window.__tickertoneInvestments and listen for the
@@ -12,7 +12,7 @@ import { parseStored as ttParsePortfolio, parseStoredState as ttParsePortfolioSt
 
 const BROAD_MARKET = "broad_market";
 const FAVORITES = "favorites";
-const USER_ID = "john";
+const USER_ID = "local";
 let TICKERS = ttParsePortfolio(null);
 let PF_CUSTOM = false;
 function loadPortfolioState() {
@@ -114,9 +114,9 @@ export function mountInvestmentsToggle() {
     pill.replaceChildren();
     const m = document.createElement("span");
     m.className = "tt-mode";
-    const pfName = PF_CUSTOM ? "Your Portfolio" : "Sample Portfolio";
-    const pfCount = TICKERS.length === 0 ? "empty" : TICKERS.length === 1 ? TICKERS[0] : TICKERS.length + " symbols";
-    m.textContent = on ? `Mode: ${pfName} (${pfCount})` : "Mode: Broad Market";
+    const pfName = PF_CUSTOM ? "My Portfolio" : "My Sample Portfolio";
+    const pfCount = TICKERS.length === 0 ? "empty" : TICKERS.length + (TICKERS.length === 1 ? " ticker" : " tickers");
+    m.textContent = on ? "Mode: " + pfName + " (" + pfCount + ")" : "Mode: Broad Market";
     pill.appendChild(m);
     if (on) {
       for (const t of TICKERS) {

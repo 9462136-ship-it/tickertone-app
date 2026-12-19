@@ -1,4 +1,4 @@
-// TickerTone "Sample Portfolio" / "Your Portfolio" custom ticker picker. No login required.
+// TickerTone "My Sample Portfolio" / "My Portfolio" custom ticker picker. No login required.
 // Sits with the "Listen to your investments" panel, persists up to 10 symbols in localStorage,
 // and maps them onto the 10 mixer desk slots while "Listen to your investments" is ON.
 import {
@@ -76,7 +76,7 @@ function mount() {
   box.id = "ttPortfolio";
   box.setAttribute("aria-label", "Portfolio");
   box.innerHTML = `
-    <div class="tt-portfolio-head"><span class="tt-portfolio-title" id="ttPfTitle">Sample Portfolio<span class="tt-portfolio-badge" id="ttPfBadge">Sample</span></span><span class="tt-portfolio-count" id="ttPfCount"></span></div>
+    <div class="tt-portfolio-head"><span class="tt-portfolio-title" id="ttPfTitle">My Sample Portfolio<span class="tt-portfolio-badge" id="ttPfBadge">Sample</span></span><span class="tt-portfolio-count" id="ttPfCount"></span></div>
     <p class="tt-portfolio-sub" id="ttPfSub"></p>
     <div class="tt-portfolio-chips" id="ttPfChips"></div>
     <div class="tt-portfolio-actions">

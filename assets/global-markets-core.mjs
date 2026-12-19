@@ -111,7 +111,7 @@ export const TIMBRES = {
     high: { type: "highshelf", freq: 7500, gainDb: 1.5 },
     shimmer: null,
     bell: null,
-    pulse: { bpm: 92, level: 0.035, bandHz: 3800 },
+    pulse: { bpm: 92, level: 0.014, bandHz: 3800 },
   },
   us_regular: {
     id: "us_regular",
