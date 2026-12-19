@@ -1,3 +1,5 @@
+import { sanitizeProxyUrl } from "./global-markets-core.mjs";
+
 // TickerTone Live-vs-Simulated Frontend Bridge
 // Zero secrets in browser code. Connects to the separately hosted tickertone-proxy
 // via WebSocket (/ws) with automatic SSE (/events) and Simulated fallback.
@@ -7,17 +9,34 @@ const STORAGE_URL_KEY = "tickertone_proxy_url";
 const STORAGE_MODE_KEY = "tickertone_feed_mode";
 const DEFAULT_PROXY_URL = "https://tickertone-proxy.onrender.com";
 
+function clearStoredProxy() {
+  try { localStorage.removeItem(STORAGE_URL_KEY); } catch {}
+}
+
 function resolveProxyUrl() {
   const params = new URLSearchParams(window.location.search);
   const fromQuery = params.get("proxy");
   if (fromQuery) {
-    const cleaned = fromQuery.trim().replace(/\/+$/, "");
-    try { localStorage.setItem(STORAGE_URL_KEY, cleaned); } catch {}
-    return cleaned;
+    const q = sanitizeProxyUrl(fromQuery);
+    if (!q.replaced) {
+      try { localStorage.setItem(STORAGE_URL_KEY, q.url); } catch {}
+      return q.url;
+    }
+    // Bad ?proxy= value: ignore it and drop any stale stored URL too.
+    clearStoredProxy();
+    return DEFAULT_PROXY_URL;
   }
   try {
     const saved = localStorage.getItem(STORAGE_URL_KEY);
-    if (saved) return saved.replace(/\/+$/, "");
+    if (saved !== null) {
+      const r = sanitizeProxyUrl(saved);
+      if (r.replaced || !saved.trim()) {
+        // Stale/malformed/.invalid value (e.g. https://tickertone-proxy.invalid): reset to the Render proxy.
+        try { localStorage.setItem(STORAGE_URL_KEY, DEFAULT_PROXY_URL); } catch {}
+        return DEFAULT_PROXY_URL;
+      }
+      return r.url;
+    }
   } catch {}
   return DEFAULT_PROXY_URL;
 }
@@ -81,10 +100,28 @@ export function mountLiveToggle() {
   const seg = wrapper.querySelector("#feedSeg");
   const urlInput = wrapper.querySelector("#proxyUrlInput");
 
+  function syncHeader() {
+    const eyebrow = document.querySelector(".eyebrow");
+    if (!eyebrow) return;
+    let text;
+    if (feedMode !== "live") text = "Market-music sonification · simulated tape";
+    else {
+      const b = (badge?.textContent || "").toLowerCase();
+      if (b.startsWith("live")) text = "Market-music sonification · live tape";
+      else if (b.startsWith("standby")) text = "Market-music sonification · live tape · standby";
+      else if (b.startsWith("fallback")) text = "Market-music sonification · simulated tape";
+      else text = "Market-music sonification · live tape · connecting";
+    }
+    if (eyebrow.textContent !== text) eyebrow.textContent = text;
+    eyebrow.dataset.feed = feedMode;
+  }
+
   function setBadge(text, cls = "") {
-    if (!badge) return;
-    badge.textContent = text;
-    badge.className = "tt-feed-badge" + (cls ? " " + cls : "");
+    if (badge) {
+      badge.textContent = text;
+      badge.className = "tt-feed-badge" + (cls ? " " + cls : "");
+    }
+    syncHeader();
   }
 
   function markFeed(mode) {
@@ -97,9 +134,32 @@ export function mountLiveToggle() {
     return window.__tickertone || null;
   }
 
-  function applyLiveSnapshot(rawSnap) {
+  // The app only publishes window.__tickertone once Play has created the engine, so live
+  // snapshots can arrive before that. Track the latest one, reflect its state on the badge
+  // right away, and replay it into the runtime as soon as Play publishes it.
+  let lastRawSnap = null;
+  let replayTimer = null;
+  function scheduleReplay() {
+    if (replayTimer) return;
+    replayTimer = setInterval(() => {
+      const rt = getRuntime();
+      if (feedMode !== "live" || !lastRawSnap) { clearInterval(replayTimer); replayTimer = null; return; }
+      if (rt && rt.sim) {
+        clearInterval(replayTimer); replayTimer = null;
+        applyLiveSnapshot(lastRawSnap, true);
+      }
+    }, 250);
+  }
+
+  function applyLiveSnapshot(rawSnap, replay = false) {
+    if (!replay) lastRawSnap = rawSnap;
     const rt = getRuntime();
-    if (!rt || !rt.sim) return;
+    if (!rt || !rt.sim) {
+      const src0 = rawSnap.source && rawSnap.source !== "unconfigured" ? rawSnap.source : "proxy";
+      setBadge(rawSnap.live ? `Live · ${src0}` : `Standby · ${src0}`, rawSnap.live ? "live" : "warn");
+      scheduleReplay();
+      return;
+    }
 
     // Merge user's local mixer state (mute/solo/fader) onto live server desks
     const localDesks = rt.sim.mixer;
@@ -140,6 +200,7 @@ export function mountLiveToggle() {
 
   function disconnectLive() {
     liveConnected = false;
+    lastRawSnap = null;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (ws) { try { ws.close(); } catch {} ws = null; }
     if (sse) { try { sse.close(); } catch {} sse = null; }
@@ -176,11 +237,10 @@ export function mountLiveToggle() {
 
   function connectLive() {
     disconnectLive();
-    proxyUrl = (urlInput?.value || proxyUrl || "").trim().replace(/\/+$/, "");
-    if (!proxyUrl) {
-      fallbackToSim("no proxy URL configured");
-      return;
-    }
+    const typed = (urlInput?.value || proxyUrl || "").trim();
+    const checked = sanitizeProxyUrl(typed);
+    proxyUrl = checked.url;
+    if (urlInput && urlInput.value.trim().replace(/\/+$/, "") !== proxyUrl) urlInput.value = proxyUrl;
     try { localStorage.setItem(STORAGE_URL_KEY, proxyUrl); } catch {}
     setBadge("Connecting...", "warn");
 
@@ -231,13 +291,25 @@ export function mountLiveToggle() {
   });
 
   urlInput?.addEventListener("change", () => {
-    proxyUrl = urlInput.value.trim().replace(/\/+$/, "");
+    proxyUrl = sanitizeProxyUrl(urlInput.value).url;
+    urlInput.value = proxyUrl;
     try { localStorage.setItem(STORAGE_URL_KEY, proxyUrl); } catch {}
     if (feedMode === "live") connectLive();
   });
 
   markFeed(feedMode);
+  if (urlInput) urlInput.value = proxyUrl;
   if (feedMode === "live") connectLive();
+  else setBadge("Simulated");
+  syncHeader();
+  // If Live never produces data (proxy hung), don't leave the badge on CONNECTING forever.
+  if (feedMode === "live") {
+    setTimeout(() => {
+      if (feedMode === "live" && !liveConnected && /connecting/i.test(badge?.textContent || "")) {
+        fallbackToSim("no response");
+      }
+    }, 15000);
+  }
 }
 
 // Auto-mount once TickerTone renders its control panel

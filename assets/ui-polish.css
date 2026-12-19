@@ -1,0 +1,36 @@
+/* TickerTone local UI polish (staged — not deployed). */
+
+/* 1) Stereo-meter "L"/"R" glyphs: keep the canvas a fixed height with room under the
+      bars, and give the readouts (BPM …) clear separation so nothing overlaps. */
+#stereoCanvas {
+  height: 54px;
+  flex: none;
+  position: relative;
+  z-index: 0;
+  overflow: hidden;
+}
+.meters { gap: 14px; }
+.readouts { position: relative; z-index: 1; margin-top: 2px; }
+.readouts div { min-width: 0; }
+
+/* 4) Faders/sliders ~20% shorter, leaving a scroll-safe gutter on the right edge. */
+input[type="range"] {
+  width: 80%;
+  max-width: 80%;
+  justify-self: start;
+}
+.slider,
+.mini { position: relative; }
+.desk { padding-right: 18px; }
+.controls { padding-right: 18px; }
+
+@media (max-width: 720px) {
+  #stereoCanvas { height: 46px; }
+  .meters { gap: 12px; }
+  /* Wider right gutter on phones so thumb scrolling at the right edge never grabs a fader. */
+  input[type="range"] { width: 78%; max-width: 78%; }
+  .desk { padding-right: 22px; }
+  .controls { padding-right: 18px; }
+  .controls, .desk, .mixer, .viz-card, .tt-portfolio, .tt-gm { max-width: 100%; box-sizing: border-box; }
+  .tt-invest-btn { min-height: 52px; }
+}
