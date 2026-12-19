@@ -1,9 +1,18 @@
-// TickerTone "My Portfolio" storage + validation (pure; usable in browser and Node tests).
-// Up to 10 custom symbols, no login. Persisted in localStorage by portfolio-picker.mjs.
+// TickerTone portfolio storage + validation (pure; usable in browser and Node tests).
+// New visitors start on the untouched "Sample Portfolio"; once they add, remove, or clear
+// anything it becomes "Your Portfolio". Up to 10 symbols, no login.
+// Persisted in localStorage by portfolio-picker.mjs as { tickers, isCustomized }.
 
 export const PORTFOLIO_KEY = "tickertone_my_portfolio";
 export const MAX_TICKERS = 10;
-export const DEFAULT_PORTFOLIO = ["SPCX"];
+export const DEFAULT_SAMPLE_PORTFOLIO = ["SPCX", "NVDA", "^GSPC", "GC=F", "BTC-USD"];
+export const DEFAULT_PORTFOLIO = DEFAULT_SAMPLE_PORTFOLIO; // backward-compatible alias
+// What the previous build seeded for first-time visitors (never written unless edited).
+const LEGACY_SEED = ["SPCX"];
+
+export const SAMPLE_SUBTITLE = "Try listening to this sample mix — or clear it and add up to 10 of your own stocks, indices, futures, commodities, crypto, or FX.";
+export const CUSTOM_SUBTITLE = "Your picks, saved on this device. Add up to 10 stocks, indices, futures, commodities, crypto, or FX — or tap Reset sample to bring the sample mix back.";
+export function portfolioTitle(isCustomized) { return isCustomized ? "Your Portfolio" : "Sample Portfolio"; }
 
 export const PRESETS = [
   { group: "Stocks", items: [["SPCX", "SpaceX"], ["NVDA", "Nvidia"]] },
@@ -48,14 +57,52 @@ export function sanitizePortfolio(list, { fallbackToSeed = true } = {}) {
   return out;
 }
 
-export function parseStored(raw) {
-  if (raw == null || raw === "") return [...DEFAULT_PORTFOLIO];
-  try {
-    const v = JSON.parse(raw);
-    return sanitizePortfolio(Array.isArray(v) ? v : v && v.tickers);
-  } catch {
-    return [...DEFAULT_PORTFOLIO];
+export function sampleState() { return { tickers: [...DEFAULT_SAMPLE_PORTFOLIO], isCustomized: false }; }
+
+function sameList(a, b) { return a.length === b.length && a.every((x, i) => x === b[i]); }
+
+// Resolve stored localStorage text into { tickers, isCustomized }.
+// - nothing stored / unreadable  -> untouched sample
+// - legacy plain array (older builds): treated as customized unless it is exactly the old
+//   ["SPCX"] seed or the sample itself; an empty legacy array stays empty (customized)
+// - { tickers, isCustomized: true } -> kept as-is, including [] (never re-seeded)
+export function parseStoredState(raw) {
+  if (raw == null || raw === "") return sampleState();
+  let v;
+  try { v = JSON.parse(raw); } catch { return sampleState(); }
+  if (Array.isArray(v)) {
+    const t = sanitizePortfolio(v, { fallbackToSeed: false });
+    if (sameList(t, LEGACY_SEED) || sameList(t, DEFAULT_SAMPLE_PORTFOLIO)) return sampleState();
+    return { tickers: t, isCustomized: true };
   }
+  if (v && typeof v === "object" && Array.isArray(v.tickers)) {
+    if (v.isCustomized === false) return sampleState();
+    return { tickers: sanitizePortfolio(v.tickers, { fallbackToSeed: false }), isCustomized: true };
+  }
+  return sampleState();
+}
+
+export function parseStored(raw) { return parseStoredState(raw).tickers; }
+
+export function serializeState(state) {
+  const st = state && state.isCustomized
+    ? { tickers: sanitizePortfolio(state.tickers, { fallbackToSeed: false }), isCustomized: true }
+    : sampleState();
+  return JSON.stringify(st);
+}
+
+// Pure transitions used by the picker UI.
+export function clearAll() { return { tickers: [], isCustomized: true }; }
+export function resetSample() { return sampleState(); }
+export function addToState(state, raw) {
+  const res = addTicker(state ? state.tickers : [], raw);
+  const was = !!(state && state.isCustomized);
+  return { ...res, state: { tickers: res.list, isCustomized: res.ok ? true : was } };
+}
+export function removeFromState(state, raw) {
+  const res = removeTicker(state ? state.tickers : [], raw);
+  const was = !!(state && state.isCustomized);
+  return { ...res, state: { tickers: res.list, isCustomized: res.ok ? true : was } };
 }
 
 export function addTicker(list, raw) {

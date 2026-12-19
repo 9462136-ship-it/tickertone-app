@@ -24,6 +24,30 @@ input[type="range"] {
 .desk { padding-right: 18px; }
 .controls { padding-right: 18px; }
 
+/* 5) Slider touch target stays a full 44px tall on phones, tablets and any coarse (touch) pointer. */
+@media (max-width: 1024px), (pointer: coarse) {
+  input[type="range"] { height: 44px; min-height: 44px; }
+}
+
+/* 6) Compact sticky header on small phones so it takes far less of the screen while scrolling. */
+@media (max-width: 600px) {
+  .topbar {
+    gap: 4px;
+    margin-bottom: 8px;
+    padding-top: calc(4px + env(safe-area-inset-top));
+    padding-bottom: 6px;
+  }
+  .topbar h1 { font-size: 26px; line-height: 1; }
+  .topbar .subtitle { font-size: 12px; }
+  .topbar .transport { gap: 6px; }
+  .topbar .play, .topbar .stop { min-height: 44px; padding: 8px 10px; }
+  .topbar .tt-invest-row { gap: 4px; margin-top: 0; }
+  .topbar .tt-invest-btn { min-height: 44px; padding: 8px 12px; font-size: 15px; }
+  /* Secondary "Mode: …" pill (and its ticker chips) leaves the sticky header on phones;
+     the same portfolio is shown in the Sample / Your Portfolio panel just below. */
+  .topbar .tt-invest-pill { display: none; }
+}
+
 @media (max-width: 720px) {
   #stereoCanvas { height: 46px; }
   .meters { gap: 12px; }

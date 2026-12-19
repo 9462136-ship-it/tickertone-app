@@ -114,6 +114,52 @@ export function mountLiveToggle() {
     }
     if (eyebrow.textContent !== text) eyebrow.textContent = text;
     eyebrow.dataset.feed = feedMode;
+    syncTapeCopy();
+  }
+
+  // Status line (#eventLine) and footer copy: say "live tape" while the Live Tape feed is
+  // selected and not in fallback; restore the app's own "simulated tape" wording otherwise.
+  const originals = new WeakMap();
+  function liveCopyActive() {
+    if (feedMode !== "live") return false;
+    return !(badge?.textContent || "").toLowerCase().startsWith("fallback");
+  }
+  function toLiveCopy(t) {
+    return t
+      .replace(/Listening room open\. Simulated tape is driving the ensemble\./, "Listening room open. Live Alpaca tape is driving the ensemble.")
+      .replace(/Simulated regular-session tape\./, "Live tape (Alpaca).")
+      .replace(/simulated tape only/, "live Alpaca tape")
+      .replace(/[Ss]imulated tape/g, (m) => (m[0] === "S" ? "Live tape" : "live tape"));
+  }
+  function syncTapeCopy() {
+    const live = liveCopyActive();
+    for (const el of [document.getElementById("eventLine"), document.querySelector("footer.foot")]) {
+      if (!el) continue;
+      const cur = el.textContent || "";
+      if (live) {
+        const next = toLiveCopy(cur);
+        if (next !== cur) {
+          if (!originals.has(el) || !/simulated/i.test(cur)) originals.set(el, cur);
+          el.textContent = next;
+        }
+      } else if (/live tape|live alpaca tape/i.test(cur)) {
+        // Left Live mode: put the simulated wording back where we replaced it.
+        el.textContent = cur
+          .replace(/Listening room open\. Live Alpaca tape is driving the ensemble\./, "Listening room open. Simulated tape is driving the ensemble.")
+          .replace(/Live tape \(Alpaca\)\./, "Simulated regular-session tape.")
+          .replace(/live Alpaca tape/, "simulated tape only")
+          .replace(/[Ll]ive tape/g, (m) => (m[0] === "L" ? "Simulated tape" : "simulated tape"));
+      }
+    }
+  }
+  let copyObserver = null;
+  function watchTapeCopy() {
+    if (copyObserver || typeof MutationObserver === "undefined") return;
+    const targets = [document.getElementById("eventLine"), document.querySelector("footer.foot")].filter(Boolean);
+    if (!targets.length) { setTimeout(watchTapeCopy, 200); return; }
+    copyObserver = new MutationObserver(() => syncTapeCopy());
+    for (const t of targets) copyObserver.observe(t, { childList: true, characterData: true, subtree: true });
+    syncTapeCopy();
   }
 
   function setBadge(text, cls = "") {
@@ -298,6 +344,7 @@ export function mountLiveToggle() {
   });
 
   markFeed(feedMode);
+  watchTapeCopy();
   if (urlInput) urlInput.value = proxyUrl;
   if (feedMode === "live") connectLive();
   else setBadge("Simulated");

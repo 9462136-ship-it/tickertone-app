@@ -1,6 +1,6 @@
-// My Portfolio integration: the investments ticker list follows the no-login "My Portfolio" picker
-// (assets/portfolio-store.mjs, localStorage "tickertone_my_portfolio"); defaults to the SPCX seed.
-import { parseStored as ttParsePortfolio, PORTFOLIO_KEY as TT_PORTFOLIO_KEY } from "./portfolio-store.mjs";
+// Portfolio integration: the investments ticker list follows the no-login Sample / Your Portfolio picker
+// (assets/portfolio-store.mjs, localStorage "tickertone_my_portfolio"); defaults to the sample mix.
+import { parseStored as ttParsePortfolio, parseStoredState as ttParsePortfolioState, PORTFOLIO_KEY as TT_PORTFOLIO_KEY } from "./portfolio-store.mjs";
 
 // TickerTone "Listen to your investments" top-of-page toggle (local, staged — not deployed).
 // Mirrors the pure logic in tickertone-regime-agent/investments-toggle.mjs.
@@ -13,8 +13,16 @@ import { parseStored as ttParsePortfolio, PORTFOLIO_KEY as TT_PORTFOLIO_KEY } fr
 const BROAD_MARKET = "broad_market";
 const FAVORITES = "favorites";
 const USER_ID = "john";
-let TICKERS = ["SPCX"];
-try { TICKERS = ttParsePortfolio(localStorage.getItem(TT_PORTFOLIO_KEY)); } catch {}
+let TICKERS = ttParsePortfolio(null);
+let PF_CUSTOM = false;
+function loadPortfolioState() {
+  let raw = null;
+  try { raw = localStorage.getItem(TT_PORTFOLIO_KEY); } catch {}
+  const st = ttParsePortfolioState(raw);
+  TICKERS = st.tickers;
+  PF_CUSTOM = st.isCustomized;
+}
+loadPortfolioState();
 const STORAGE_KEY = "tickertone_investments_mode";
 const FEED_MODES = new Set(["sim", "live"]);
 
@@ -106,7 +114,9 @@ export function mountInvestmentsToggle() {
     pill.replaceChildren();
     const m = document.createElement("span");
     m.className = "tt-mode";
-    m.textContent = on ? `Mode: Your Investments (${USER_ID} · ${TICKERS.length === 1 ? TICKERS[0] : TICKERS.length + " stocks"})` : "Mode: Broad Market";
+    const pfName = PF_CUSTOM ? "Your Portfolio" : "Sample Portfolio";
+    const pfCount = TICKERS.length === 0 ? "empty" : TICKERS.length === 1 ? TICKERS[0] : TICKERS.length + " symbols";
+    m.textContent = on ? `Mode: ${pfName} (${pfCount})` : "Mode: Broad Market";
     pill.appendChild(m);
     if (on) {
       for (const t of TICKERS) {
@@ -137,7 +147,9 @@ export function mountInvestmentsToggle() {
   btn.addEventListener("click", () => setMode(mode === FAVORITES ? BROAD_MARKET : FAVORITES));
   window.addEventListener("tickertone:portfoliochange", (ev) => {
     const t = ev.detail && Array.isArray(ev.detail.tickers) ? ev.detail.tickers : [];
-    TICKERS = t.length ? [...t] : ["SPCX"];
+    // An intentionally cleared portfolio stays empty (no silent re-seed).
+    TICKERS = [...t];
+    if (ev.detail && typeof ev.detail.isCustomized === "boolean") PF_CUSTOM = ev.detail.isCustomized;
     render(false);
   });
 
