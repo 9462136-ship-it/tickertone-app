@@ -1,4 +1,7 @@
-import { sanitizeProxyUrl } from "./global-markets-core.mjs";
+import { sanitizeProxyUrl } from "./global-markets-core.mjs?v=20261219a";
+import {
+  globalUrl, quotesUrl, fetchJson, indexQuotes, quotesToMap, isAlpacaSymbol, overlayYahoo,
+} from "./yahoo-live.mjs?v=20261219a";
 
 // TickerTone Live-vs-Simulated Frontend Bridge
 // Zero secrets in browser code. Connects to the separately hosted tickertone-proxy
@@ -197,8 +200,71 @@ export function mountLiveToggle() {
     }, 250);
   }
 
-  function applyLiveSnapshot(rawSnap, replay = false) {
-    if (!replay) lastRawSnap = rawSnap;
+  // ---- Yahoo Finance overlay: global indices / commodities / FX / 24-7 crypto ----
+  // Alpaca IEX stays the primary Live Tape for US stocks; Yahoo quotes are layered on for
+  // non-Alpaca portfolio symbols (investments ON) or the followed region's indices (OFF).
+  let yahooQuotes = {};
+  let yahooTimer = null;
+  let yahooLastAt = 0;
+  let yahooError = null;
+  const YAHOO_POLL_MS = 15000;
+
+  function investmentsOn() {
+    return !!(window.__tickertoneInvestments && window.__tickertoneInvestments.mode === "favorites");
+  }
+  function portfolioTickers() {
+    const p = window.__tickertonePortfolio;
+    return p && Array.isArray(p.tickers) ? p.tickers : [];
+  }
+  function regionInfo() {
+    const g = window.__tickertoneGlobalMarkets;
+    if (!g) return { key: "", symbols: [] };
+    let syms = (g.markets || []).map((m) => m.symbol);
+    if (!syms.length) syms = ["BTC-USD", "ETH-USD", "ES=F"]; // weekend / overnight: futures + 24/7 crypto
+    const key = g.region || g.session || "";
+    // US pre-market / regular session: Alpaca IEX drives the tape untouched.
+    if (key === "us_pre" || key === "us_regular") return { key, symbols: [] };
+    return { key, symbols: syms };
+  }
+
+  async function pollYahoo() {
+    if (feedMode !== "live") return;
+    try {
+      const g = await fetchJson(globalUrl(proxyUrl, "all"), { timeoutMs: 8000 });
+      const map = indexQuotes(g);
+      const extra = portfolioTickers().filter((t) => t && !map[t]);
+      if (extra.length) {
+        try { Object.assign(map, quotesToMap(await fetchJson(quotesUrl(proxyUrl, extra.slice(0, 10)), { timeoutMs: 8000 }))); } catch {}
+      }
+      yahooQuotes = map;
+      yahooLastAt = Date.now();
+      yahooError = null;
+      window.__tickertoneYahooQuotes = { quotes: { ...map }, updatedAt: yahooLastAt, global: g };
+      window.dispatchEvent(new CustomEvent("tickertone:yahooquotes", { detail: window.__tickertoneYahooQuotes }));
+      if (lastRawSnap) applyLiveSnapshot(lastRawSnap, true);
+    } catch (e) {
+      yahooError = String(e && e.message || e);
+    }
+  }
+  function startYahoo() {
+    stopYahoo();
+    pollYahoo();
+    yahooTimer = setInterval(pollYahoo, YAHOO_POLL_MS);
+  }
+  function stopYahoo() {
+    if (yahooTimer) { clearInterval(yahooTimer); yahooTimer = null; }
+  }
+  window.addEventListener("tickertone:portfoliochange", () => { if (feedMode === "live") pollYahoo(); });
+  window.addEventListener("tickertone:investmentsmode", () => { if (lastRawSnap && feedMode === "live") applyLiveSnapshot(lastRawSnap, true); });
+  window.addEventListener("tickertone:regionchange", () => { if (lastRawSnap && feedMode === "live") applyLiveSnapshot(lastRawSnap, true); });
+
+  function applyLiveSnapshot(alpacaSnap, replay = false) {
+    if (!replay) lastRawSnap = alpacaSnap;
+    const on = investmentsOn();
+    const reg = regionInfo();
+    const ov = overlayYahoo(alpacaSnap, { portfolio: portfolioTickers(), investmentsOn: on, quotes: yahooQuotes, regionSymbols: reg.symbols, regionKey: reg.key });
+    const rawSnap = ov.snap;
+    window.__tickertoneYahooOverlay = { applied: ov.applied, investmentsOn: on, region: reg.key, quotesAt: yahooLastAt, error: yahooError };
     const rt = getRuntime();
     if (!rt || !rt.sim) {
       const src0 = rawSnap.source && rawSnap.source !== "unconfigured" ? rawSnap.source : "proxy";
@@ -245,6 +311,7 @@ export function mountLiveToggle() {
   }
 
   function disconnectLive() {
+    stopYahoo();
     liveConnected = false;
     lastRawSnap = null;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
@@ -289,6 +356,7 @@ export function mountLiveToggle() {
     if (urlInput && urlInput.value.trim().replace(/\/+$/, "") !== proxyUrl) urlInput.value = proxyUrl;
     try { localStorage.setItem(STORAGE_URL_KEY, proxyUrl); } catch {}
     setBadge("Connecting...", "warn");
+    startYahoo();
 
     try {
       ws = new WebSocket(toWsUrl(proxyUrl));

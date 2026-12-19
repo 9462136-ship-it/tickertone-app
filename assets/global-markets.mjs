@@ -2,7 +2,8 @@
 import {
   SELECTIONS, SELECTION_KEY, SESSIONS, resolveListening, nextHandoff, usSessionState,
   activeExchanges, formatEt, normalizeSelection,
-} from "./global-markets-core.mjs";
+} from "./global-markets-core.mjs?v=20261219a";
+import { formatPrice } from "./yahoo-live.mjs?v=20261219a";
 
 const LABELS = {
   follow_sun: "Follow the Sun",
@@ -180,6 +181,8 @@ function injectStyles() {
     .tt-gm-mkt { padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); font-size: 11.5px; }
     .tt-gm-mkt.open { border-color: rgba(143,209,158,0.55); color: #a8e0b4; }
     .tt-gm-mkt small { opacity: .7; margin-left: 4px; }
+    .tt-gm-mkt.up small { color: #a8e0b4; opacity: .95; }
+    .tt-gm-mkt.down small { color: #f1b9b9; opacity: .95; }
     .tt-gm-timbre, .tt-gm-next { color: #9aa3ad; }
     .tt-gm-timbre b { color: #e8d3b0; font-weight: 500; }
     @media (min-width: 520px) { .tt-gm-seg { grid-template-columns: repeat(4, minmax(0, 1fr)); } .tt-gm-seg button.sun { grid-column: auto; } }
@@ -221,6 +224,12 @@ function mount() {
   return true;
 }
 
+let yahooQuotes = {};
+window.addEventListener("tickertone:yahooquotes", (ev) => {
+  yahooQuotes = (ev.detail && ev.detail.quotes) || {};
+  if (document.getElementById("ttGmMkts")) update(false);
+});
+
 function feedLabel() {
   const on = document.querySelector("#feedSeg button.on");
   return on ? (on.dataset.feed === "live" ? "live" : "sim") : "unknown";
@@ -249,13 +258,23 @@ function update(announce) {
     const a = activeExchanges(now);
     const openMap = { "^N225": a.tokyo, "^HSI": a.hongKong, "000001.SS": a.shanghai, "^FTSE": a.london, "^GDAXI": a.frankfurt, "^STOXX50E": a.euroStoxx, "^GSPC": a.usRegular, "^IXIC": a.usRegular, "^DJI": a.usRegular };
     mk.replaceChildren();
-    for (const m of r.markets) {
+    // Weekend / overnight sessions list no exchanges; show US futures + 24/7 crypto live instead.
+    const shown = r.markets.length ? r.markets : [{ name: "US futures", symbol: "ES=F" }, { name: "Bitcoin", symbol: "BTC-USD" }, { name: "Ether", symbol: "ETH-USD" }];
+    for (const m of shown) {
       const s = document.createElement("span");
       const open = !!openMap[m.symbol];
       s.className = "tt-gm-mkt" + (open ? " open" : "");
       s.textContent = m.name;
       const sm = document.createElement("small");
-      sm.textContent = m.symbol + (open ? " · open" : "");
+      const q = yahooQuotes[m.symbol];
+      let txt = m.symbol + (open ? " · open" : "");
+      if (q && Number.isFinite(q.price)) {
+        const ch = Number.isFinite(q.changePct) ? q.changePct : null;
+        txt += " · " + formatPrice(q.price) + (ch === null ? "" : " " + (ch > 0 ? "+" : "") + ch.toFixed(2) + "%");
+        s.classList.add(ch === null || ch === 0 ? "flat" : ch > 0 ? "up" : "down");
+        s.title = (q.name || m.name) + " · Yahoo Finance" + (q.marketState ? " · " + q.marketState : "");
+      }
+      sm.textContent = txt;
       s.appendChild(sm);
       mk.appendChild(s);
     }

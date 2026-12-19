@@ -1,6 +1,6 @@
 // Portfolio integration: the investments ticker list follows the no-login Sample / Your Portfolio picker
 // (assets/portfolio-store.mjs, localStorage "tickertone_my_portfolio"); defaults to the sample mix.
-import { parseStored as ttParsePortfolio, parseStoredState as ttParsePortfolioState, PORTFOLIO_KEY as TT_PORTFOLIO_KEY } from "./portfolio-store.mjs";
+import { parseStored as ttParsePortfolio, parseStoredState as ttParsePortfolioState, PORTFOLIO_KEY as TT_PORTFOLIO_KEY } from "./portfolio-store.mjs?v=20261219a";
 
 // TickerTone "Listen to your investments" top-of-page toggle (local, staged — not deployed).
 // Mirrors the pure logic in tickertone-regime-agent/investments-toggle.mjs.
@@ -25,6 +25,20 @@ function loadPortfolioState() {
 loadPortfolioState();
 const STORAGE_KEY = "tickertone_investments_mode";
 const FEED_MODES = new Set(["sim", "live"]);
+
+// Old tabs/bookmarks may carry a personal userId from earlier builds. Rewrite any non-local
+// userId to the anonymous local id right away so no personal name stays in the address bar.
+function scrubLegacyUserId() {
+  try {
+    const url = new URL(window.location.href);
+    const p = url.searchParams;
+    if (p.has("userId") && p.get("userId") !== USER_ID) {
+      p.set("userId", USER_ID);
+      window.history.replaceState(window.history.state, "", url.pathname + (p.toString() ? "?" + p.toString() : "") + url.hash);
+    }
+  } catch {}
+}
+if (typeof window !== "undefined") scrubLegacyUserId();
 
 function resolveInitialMode() {
   const p = new URLSearchParams(window.location.search);

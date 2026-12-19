@@ -4,8 +4,11 @@
 import {
   PORTFOLIO_KEY, MAX_TICKERS, DEFAULT_SAMPLE_PORTFOLIO, sampleState, parseStoredState, serializeState,
   clearAll, resetSample, addToState, removeFromState, mapToSlots, PRESETS, assetClass, symbolName,
-  portfolioTitle, SAMPLE_SUBTITLE, CUSTOM_SUBTITLE,
-} from "./portfolio-store.mjs";
+  portfolioTitle, SAMPLE_SUBTITLE, CUSTOM_SUBTITLE, normalizeSymbol,
+} from "./portfolio-store.mjs?v=20261219a";
+import {
+  DEFAULT_PROXY_URL, searchUrl, fetchJson, normalizeSearchResults, presetMatches, mergeSuggestions, formatPrice,
+} from "./yahoo-live.mjs?v=20261219a";
 
 let state = sampleState();
 let portfolio = state.tickers;
@@ -62,8 +65,171 @@ function injectStyles() {
     .desk .tt-slot-ticker { display: inline-flex; align-self: flex-start; margin-top: 6px; padding: 3px 9px; border-radius: 999px; background: rgba(224,195,106,0.16); color: #f0d78a; border: 1px solid rgba(224,195,106,0.45); font-size: 12px; font-weight: 600; letter-spacing: .04em; }
     .desk.tt-slot-empty { opacity: .72; }
   `;
-  s.textContent += "@media (max-width: 720px) { .tt-portfolio { margin: 0 0 12px; } }";
+  s.textContent += `@media (max-width: 720px) { .tt-portfolio { margin: 0 0 12px; } }
+    .tt-pf-search { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+    .tt-pf-search input { width: 100%; }
+    .tt-pf-suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60; margin: 0; padding: 4px; list-style: none; max-height: min(52vh, 380px); overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: 12px; border: 1px solid rgba(224,184,136,0.45); background: #11151b; box-shadow: 0 10px 28px rgba(0,0,0,0.55); }
+    .tt-pf-suggest[hidden] { display: none; }
+    .tt-pf-opt { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; min-height: 44px; padding: 8px 10px; border-radius: 9px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; color: #e8edf2; }
+    .tt-pf-opt + .tt-pf-opt { border-top: 1px solid rgba(255,255,255,0.05); }
+    .tt-pf-opt .sym { font-weight: 700; color: #f0d3ae; letter-spacing: .03em; }
+    .tt-pf-opt .nm { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tt-pf-opt .meta { grid-column: 2; font-size: 11.5px; color: #9aa3ad; }
+    .tt-pf-opt.active, .tt-pf-opt:hover { background: rgba(224,184,136,0.16); }
+    .tt-pf-opt.inpf { opacity: .55; }
+    .tt-pf-note { padding: 6px 10px; font-size: 11.5px; color: #9aa3ad; }`;
   document.head.appendChild(s);
+}
+
+
+// Live prices for chips (from live-bridge Yahoo polling).
+let chipQuotes = {};
+if (typeof window !== "undefined") {
+  window.addEventListener("tickertone:yahooquotes", (ev) => {
+    chipQuotes = (ev.detail && ev.detail.quotes) || {};
+    if (document.getElementById("ttPfChips")) render(document.getElementById("ttPfMsg")?.textContent || "", document.getElementById("ttPfMsg")?.classList.contains("ok"), true);
+  });
+}
+
+// ---------------- live Yahoo Finance autofill ----------------
+const suggest = { open: false, items: [], active: -1, query: "", seq: 0, timer: null, ctl: null };
+const SEARCH_DEBOUNCE_MS = 220;
+const searchCache = new Map();
+
+function proxyBase() {
+  try {
+    const v = (localStorage.getItem("tickertone_proxy_url") || "").trim().replace(/\/+$/, "");
+    if (/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(v) && !/\.invalid$/i.test(v)) return v;
+    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(v)) return v;
+  } catch {}
+  return DEFAULT_PROXY_URL;
+}
+
+function closeSuggest() {
+  suggest.open = false; suggest.active = -1;
+  if (suggest.timer) { clearTimeout(suggest.timer); suggest.timer = null; }
+  const ul = document.getElementById("ttPfSuggest");
+  const input = document.getElementById("ttPfInput");
+  if (ul) { ul.hidden = true; ul.replaceChildren(); }
+  if (input) { input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
+}
+
+function drawSuggest(note) {
+  const ul = document.getElementById("ttPfSuggest");
+  const input = document.getElementById("ttPfInput");
+  if (!ul || !input) return;
+  ul.replaceChildren();
+  suggest.items.forEach((it, i) => {
+    const li = document.createElement("li");
+    li.className = "tt-pf-opt" + (i === suggest.active ? " active" : "") + (portfolio.includes(it.symbol) ? " inpf" : "");
+    li.id = "ttPfOpt" + i;
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", i === suggest.active ? "true" : "false");
+    li.dataset.idx = String(i);
+    const sym = document.createElement("span"); sym.className = "sym"; sym.textContent = it.symbol;
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = it.name || "";
+    const meta = document.createElement("span"); meta.className = "meta";
+    meta.textContent = [it.type, it.exchange].filter(Boolean).join(" · ") + (portfolio.includes(it.symbol) ? " · in portfolio" : "");
+    li.append(sym, nm, meta);
+    ul.appendChild(li);
+  });
+  if (note) {
+    const n = document.createElement("li");
+    n.className = "tt-pf-note";
+    n.setAttribute("role", "presentation");
+    n.textContent = note;
+    ul.appendChild(n);
+  }
+  const show = suggest.items.length > 0 || !!note;
+  ul.hidden = !show;
+  suggest.open = show && suggest.items.length > 0;
+  input.setAttribute("aria-expanded", suggest.open ? "true" : "false");
+  if (suggest.active >= 0) input.setAttribute("aria-activedescendant", "ttPfOpt" + suggest.active);
+  else input.removeAttribute("aria-activedescendant");
+}
+
+function showFor(query, live, loading) {
+  const fallback = presetMatches(PRESETS, query);
+  suggest.items = mergeSuggestions(live, fallback);
+  suggest.query = query;
+  if (suggest.active >= suggest.items.length) suggest.active = -1;
+  const note = loading ? "Searching Yahoo Finance…"
+    : (!live && suggest.items.length ? "Showing quick picks (live search unavailable)"
+    : (!suggest.items.length ? "No matches — try a symbol or company name" : ""));
+  drawSuggest(note);
+}
+
+async function runSearch(query) {
+  const seq = ++suggest.seq;
+  if (suggest.ctl) { try { suggest.ctl.abort(); } catch {} }
+  suggest.ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  try {
+    const data = await fetchJson(searchUrl(proxyBase(), query), { timeoutMs: 6000, signal: suggest.ctl && suggest.ctl.signal });
+    const live = normalizeSearchResults(data, (s) => !!normalizeSymbol(s));
+    searchCache.set(query.toLowerCase(), live);
+    if (seq !== suggest.seq) return;
+    const input = document.getElementById("ttPfInput");
+    if (!input || input.value.trim() !== query) return;
+    showFor(query, live, false);
+  } catch {
+    if (seq !== suggest.seq) return;
+    const input = document.getElementById("ttPfInput");
+    if (!input || input.value.trim() !== query) return;
+    showFor(query, null, false);
+  }
+}
+
+function onInputChange() {
+  const input = document.getElementById("ttPfInput");
+  const q = (input.value || "").trim();
+  if (suggest.timer) { clearTimeout(suggest.timer); suggest.timer = null; }
+  suggest.active = -1;
+  if (!q) { suggest.seq++; closeSuggest(); return; }
+  const cached = searchCache.get(q.toLowerCase());
+  showFor(q, cached || null, !cached);
+  if (cached) return;
+  suggest.timer = setTimeout(() => { suggest.timer = null; runSearch(q); }, SEARCH_DEBOUNCE_MS);
+}
+
+function chooseSuggestion(i) {
+  const it = suggest.items[i];
+  const input = document.getElementById("ttPfInput");
+  if (!it || !input) return;
+  const sym = it.symbol;
+  closeSuggest();
+  const res = addToState(state, sym);
+  setState(res.state);
+  if (res.ok) { save(); input.value = ""; }
+  render(res.ok ? "Added " + sym + (it.name ? " (" + it.name + ")" : "") + "." : res.error, res.ok);
+}
+
+function setupSuggest(box) {
+  const input = box.querySelector("#ttPfInput");
+  const ul = box.querySelector("#ttPfSuggest");
+  input.addEventListener("input", onInputChange);
+  input.addEventListener("focus", () => { if (input.value.trim() && ul.hidden) onInputChange(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { if (!ul.hidden) { e.preventDefault(); closeSuggest(); } return; }
+    if (!suggest.open || !suggest.items.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); suggest.active = (suggest.active + 1) % suggest.items.length; drawSuggest(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); suggest.active = suggest.active <= 0 ? suggest.items.length - 1 : suggest.active - 1; drawSuggest(); }
+    else if (e.key === "Enter" && suggest.active < 0) {
+      // Enter with nothing highlighted: an exact typed symbol is added as typed;
+      // a company name (or unknown text) picks the top match.
+      const typed = normalizeSymbol(input.value);
+      if (typed && suggest.items.some((x) => x.symbol === typed)) return;
+      if (!typed) { e.preventDefault(); chooseSuggestion(0); }
+    }
+  });
+  // Keep focus in the input so blur doesn't close the list before a tap lands.
+  ul.addEventListener("pointerdown", (e) => { if (e.target.closest("li[data-idx]")) e.preventDefault(); });
+  ul.addEventListener("mousedown", (e) => { if (e.target.closest("li[data-idx]")) e.preventDefault(); });
+  ul.addEventListener("click", (e) => {
+    const li = e.target.closest("li[data-idx]");
+    if (li) chooseSuggestion(Number(li.dataset.idx));
+  });
+  input.addEventListener("blur", () => { setTimeout(() => { if (document.activeElement !== input) closeSuggest(); }, 150); });
+  document.addEventListener("pointerdown", (e) => { const w = box.querySelector(".tt-pf-search"); if (w && !w.contains(e.target)) closeSuggest(); });
 }
 
 function mount() {
@@ -84,7 +250,10 @@ function mount() {
       <button type="button" class="tt-pf-reset" id="ttPfReset">Reset sample</button>
     </div>
     <form class="tt-portfolio-form" id="ttPfForm" autocomplete="off">
-      <input id="ttPfInput" name="ticker" maxlength="14" placeholder="Add symbol, e.g. NVDA" aria-label="Add ticker symbol" autocapitalize="characters" spellcheck="false" />
+      <div class="tt-pf-search">
+        <input id="ttPfInput" name="ticker" maxlength="40" placeholder="Add symbol or name, e.g. Home Depot" aria-label="Add ticker symbol or company name" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ttPfSuggest" />
+        <ul class="tt-pf-suggest" id="ttPfSuggest" role="listbox" aria-label="Live Yahoo Finance matches" hidden></ul>
+      </div>
       <button type="submit" id="ttPfAdd">Add</button>
     </form>
     <div class="tt-pf-presets" id="ttPfPresets" aria-label="Quick-pick presets">
@@ -94,9 +263,16 @@ function mount() {
     <div class="tt-portfolio-hint">No login needed · saved on this device · up to ${MAX_TICKERS} symbols map to the ten mixer desks while “Listen to your investments” is on.</div>`;
   row.insertAdjacentElement("afterend", box);
 
+  setupSuggest(box);
   box.querySelector("#ttPfForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const input = box.querySelector("#ttPfInput");
+    if (suggest.open && suggest.items.length && suggest.active >= 0) { chooseSuggestion(suggest.active); return; }
+    // A typed company name that is not a symbol: use the top live match if it is for this text.
+    if (!normalizeSymbol(input.value) && suggest.open && suggest.items.length && suggest.query === input.value.trim()) {
+      chooseSuggestion(0); return;
+    }
+    closeSuggest();
     const res = addToState(state, input.value);
     setState(res.state);
     if (res.ok) { save(); input.value = ""; }
@@ -140,7 +316,7 @@ function mount() {
   return true;
 }
 
-function render(msg, ok) {
+function render(msg, ok, quiet = false) {
   const chips = document.getElementById("ttPfChips");
   const count = document.getElementById("ttPfCount");
   const m = document.getElementById("ttPfMsg");
@@ -159,7 +335,9 @@ function render(msg, ok) {
     c.append(t);
     const sm = document.createElement("small");
     const nm = symbolName(t);
-    sm.textContent = `#${i + 1} · ${assetClass(t)}${nm ? " · " + nm : ""}`;
+    const q = chipQuotes[t];
+    const px = q && Number.isFinite(q.price) ? ` · ${formatPrice(q.price)}${Number.isFinite(q.changePct) ? " " + (q.changePct > 0 ? "+" : "") + q.changePct.toFixed(2) + "%" : ""}` : "";
+    sm.textContent = `#${i + 1} · ${assetClass(t)}${nm ? " · " + nm : ""}${px}`;
     c.appendChild(sm);
     const b = document.createElement("button");
     b.type = "button";
@@ -191,7 +369,7 @@ function render(msg, ok) {
   if (add) add.disabled = portfolio.length >= MAX_TICKERS;
   if (m) { m.textContent = msg || ""; m.classList.toggle("ok", !!ok); }
   window.__tickertonePortfolio = { tickers: [...portfolio], isCustomized: custom, title: portfolioTitle(custom), slots: mapToSlots(portfolio) };
-  window.dispatchEvent(new CustomEvent("tickertone:portfoliochange", { detail: { tickers: [...portfolio], isCustomized: custom } }));
+  if (!quiet) window.dispatchEvent(new CustomEvent("tickertone:portfoliochange", { detail: { tickers: [...portfolio], isCustomized: custom } }));
   renderSlots();
 }
 
