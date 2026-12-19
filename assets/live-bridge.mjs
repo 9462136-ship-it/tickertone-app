@@ -1,7 +1,7 @@
-import { sanitizeProxyUrl } from "./global-markets-core.mjs?v=20261219a";
+import { sanitizeProxyUrl } from "./global-markets-core.mjs?v=20261219b";
 import {
   globalUrl, quotesUrl, fetchJson, indexQuotes, quotesToMap, isAlpacaSymbol, overlayYahoo,
-} from "./yahoo-live.mjs?v=20261219a";
+} from "./yahoo-live.mjs?v=20261219b";
 
 // TickerTone Live-vs-Simulated Frontend Bridge
 // Zero secrets in browser code. Connects to the separately hosted tickertone-proxy

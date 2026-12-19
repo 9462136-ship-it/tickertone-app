@@ -2,8 +2,8 @@
 import {
   SELECTIONS, SELECTION_KEY, SESSIONS, resolveListening, nextHandoff, usSessionState,
   activeExchanges, formatEt, normalizeSelection,
-} from "./global-markets-core.mjs?v=20261219a";
-import { formatPrice } from "./yahoo-live.mjs?v=20261219a";
+} from "./global-markets-core.mjs?v=20261219b";
+import { formatPrice } from "./yahoo-live.mjs?v=20261219b";
 
 const LABELS = {
   follow_sun: "Follow the Sun",

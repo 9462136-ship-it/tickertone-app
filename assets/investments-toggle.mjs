@@ -1,6 +1,6 @@
 // Portfolio integration: the investments ticker list follows the no-login Sample / Your Portfolio picker
 // (assets/portfolio-store.mjs, localStorage "tickertone_my_portfolio"); defaults to the sample mix.
-import { parseStored as ttParsePortfolio, parseStoredState as ttParsePortfolioState, PORTFOLIO_KEY as TT_PORTFOLIO_KEY } from "./portfolio-store.mjs?v=20261219a";
+import { parseStored as ttParsePortfolio, parseStoredState as ttParsePortfolioState, PORTFOLIO_KEY as TT_PORTFOLIO_KEY } from "./portfolio-store.mjs?v=20261219b";
 
 // TickerTone "Listen to your investments" top-of-page toggle (local, staged — not deployed).
 // Mirrors the pure logic in tickertone-regime-agent/investments-toggle.mjs.

@@ -5,10 +5,10 @@ import {
   PORTFOLIO_KEY, MAX_TICKERS, DEFAULT_SAMPLE_PORTFOLIO, sampleState, parseStoredState, serializeState,
   clearAll, resetSample, addToState, removeFromState, mapToSlots, PRESETS, assetClass, symbolName,
   portfolioTitle, SAMPLE_SUBTITLE, CUSTOM_SUBTITLE, normalizeSymbol,
-} from "./portfolio-store.mjs?v=20261219a";
+} from "./portfolio-store.mjs?v=20261219b";
 import {
   DEFAULT_PROXY_URL, searchUrl, fetchJson, normalizeSearchResults, presetMatches, mergeSuggestions, formatPrice,
-} from "./yahoo-live.mjs?v=20261219a";
+} from "./yahoo-live.mjs?v=20261219b";
 
 let state = sampleState();
 let portfolio = state.tickers;
