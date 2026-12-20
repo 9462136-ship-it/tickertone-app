@@ -1,0 +1,116 @@
+/* TickerTone lively visual refresh (Dec 20 2026): deep velvet base, regime-reactive ambient glow,
+   glassmorphic cards with illuminated borders, spring-bounce micro-interactions. Mobile-first. */
+
+:root {
+  --tt-glow-a: 255, 196, 92;    /* sideways: warm amber */
+  --tt-glow-b: 124, 92, 255;    /* sideways: indigo */
+  --tt-accent: #ffd76a;
+  --tt-accent-2: #ff7ad9;
+  --bg: #07050f;
+  --panel: rgba(22, 16, 40, 0.62);
+  --panel-2: rgba(32, 24, 58, 0.7);
+  --line: rgba(255, 255, 255, 0.12);
+  --text: #f4efff;
+  --muted: #b9b0d6;
+}
+body[data-tt-regime="bullish"]   { --tt-glow-a: 40, 255, 160;  --tt-glow-b: 255, 206, 84;  --tt-accent: #5dffb0; --tt-accent-2: #ffe27a; }
+body[data-tt-regime="sideways"]  { --tt-glow-a: 255, 184, 77;  --tt-glow-b: 124, 92, 255;  --tt-accent: #ffc35c; --tt-accent-2: #a98bff; }
+body[data-tt-regime="falling"]   { --tt-glow-a: 255, 64, 96;   --tt-glow-b: 160, 70, 255;  --tt-accent: #ff5c7a; --tt-accent-2: #c77dff; }
+body[data-tt-regime="overnight"] { --tt-glow-a: 40, 200, 255;  --tt-glow-b: 70, 80, 200;   --tt-accent: #5ad8ff; --tt-accent-2: #8f9bff; }
+
+html { background: #07050f; }
+body {
+  background:
+    radial-gradient(900px 520px at 8% -8%, rgba(var(--tt-glow-a), 0.34), transparent 60%),
+    radial-gradient(820px 520px at 100% 4%, rgba(var(--tt-glow-b), 0.32), transparent 62%),
+    radial-gradient(700px 600px at 50% 110%, rgba(var(--tt-glow-a), 0.16), transparent 65%),
+    linear-gradient(180deg, #0b0718 0%, #07050f 55%, #0a0614 100%) !important;
+  background-attachment: fixed !important;
+  color: var(--text);
+  transition: background-color .6s ease;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(closest-side, rgba(var(--tt-glow-a), 0.22), transparent 70%) 20% 30% / 60% 50% no-repeat,
+    radial-gradient(closest-side, rgba(var(--tt-glow-b), 0.22), transparent 70%) 80% 70% / 60% 50% no-repeat;
+  animation: ttDrift 18s ease-in-out infinite alternate;
+  transition: opacity .6s;
+}
+@keyframes ttDrift { from { transform: translate3d(-2%, -1%, 0) scale(1); } to { transform: translate3d(2%, 2%, 0) scale(1.06); } }
+
+/* Glass cards with illuminated borders */
+.viz-card, .controls, .mixer, .desk, .tt-portfolio, .tt-gm {
+  background: linear-gradient(160deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02) 40%, rgba(var(--tt-glow-b), 0.08)) , rgba(16, 11, 32, 0.66) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(var(--tt-glow-a), 0.10) inset, 0 0 28px rgba(var(--tt-glow-a), 0.10) !important;
+}
+.desk.firing { border-color: rgba(var(--tt-glow-a), 0.55) !important; box-shadow: 0 0 22px rgba(var(--tt-glow-a), 0.28) !important; }
+.desk.lead { box-shadow: 0 0 0 2px var(--tt-accent), 0 0 30px rgba(var(--tt-glow-a), 0.45) !important; }
+
+.topbar {
+  background: linear-gradient(180deg, rgba(10, 6, 22, 0.92), rgba(10, 6, 22, 0.78)) !important;
+  border-bottom: 1px solid rgba(var(--tt-glow-a), 0.28) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.topbar h1 {
+  background: linear-gradient(90deg, #fff4d6, var(--tt-accent), var(--tt-accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Spring-bounce micro-interactions */
+button, .tt-market-pill, .tt-genre-select {
+  transition: transform .18s cubic-bezier(.34, 1.56, .64, 1), box-shadow .2s ease, background .2s ease, border-color .2s ease;
+}
+button:active { transform: scale(0.94); }
+.play {
+  background: linear-gradient(135deg, #ffe27a, #ffb347 60%, #ff7ad9) !important;
+  color: #1a0d05 !important;
+  box-shadow: 0 8px 22px rgba(255, 179, 71, 0.35) !important;
+}
+.play.live { box-shadow: 0 0 0 4px rgba(255, 226, 122, 0.35), 0 8px 26px rgba(255, 179, 71, 0.45) !important; animation: ttBeat 1.1s ease-in-out infinite; }
+@keyframes ttBeat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+.stop, .tt-intro-btn, .triggers button, .regime-grid button, .seg button, .desk-actions button {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  color: #f4efff !important;
+}
+.seg button.on, .regime-grid button.on, .desk-actions button.on, .tt-gm-seg button.on {
+  background: linear-gradient(135deg, var(--tt-accent), var(--tt-accent-2)) !important;
+  color: #140a1e !important;
+  border-color: transparent !important;
+  box-shadow: 0 6px 18px rgba(var(--tt-glow-a), 0.35) !important;
+}
+.tt-invest-btn { background: rgba(255, 255, 255, 0.06) !important; border-color: rgba(255, 255, 255, 0.2) !important; color: #f4efff !important; }
+.tt-invest-btn[aria-pressed="true"] { background: linear-gradient(135deg, var(--tt-accent), var(--tt-accent-2)) !important; color: #140a1e !important; }
+
+/* Badges and chips glow with the regime */
+.badge { background: rgba(var(--tt-glow-a), 0.16) !important; color: var(--tt-accent) !important; border: 1px solid rgba(var(--tt-glow-a), 0.45); box-shadow: 0 0 16px rgba(var(--tt-glow-a), 0.25); }
+.tt-portfolio-chips button, .tt-portfolio .chip, .tt-gm-mkt { transition: transform .18s cubic-bezier(.34,1.56,.64,1), box-shadow .2s; }
+.tt-portfolio-chips button:active, .tt-gm-mkt:active { transform: scale(0.93); }
+
+/* Genre dropdown: glossy neon */
+.tt-genre-select {
+  background-color: rgba(20, 14, 40, 0.85) !important;
+  border: 1px solid rgba(var(--tt-glow-a), 0.6) !important;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.06) inset, 0 6px 18px rgba(var(--tt-glow-a), 0.18);
+  color: #fff7ea !important;
+}
+.tt-genre-select:hover, .tt-genre-select:focus { box-shadow: 0 0 0 3px rgba(var(--tt-glow-a), 0.28), 0 8px 22px rgba(var(--tt-glow-a), 0.25); }
+.tt-genre-label, .tt-genre-active { color: var(--tt-accent) !important; }
+
+.readouts strong { color: #fff4d6; }
+.label { color: #cfc4ee !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  body::before, .play.live { animation: none; }
+  button, .tt-market-pill, .tt-genre-select { transition: none; }
+}

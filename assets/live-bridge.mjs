@@ -216,7 +216,16 @@ export function mountLiveToggle() {
     const p = window.__tickertonePortfolio;
     return p && Array.isArray(p.tickers) ? p.tickers : [];
   }
+  function marketSwitch() {
+    const m = window.__tickertoneMarketSwitch;
+    return m && m.market ? m : null;
+  }
   function regionInfo() {
+    const ms = marketSwitch();
+    if (ms && !ms.portfolio) {
+      const syms = (ms.symbols || []).filter(Boolean);
+      if (syms.length) return { key: "switch_" + ms.market, symbols: syms };
+    }
     const g = window.__tickertoneGlobalMarkets;
     if (!g) return { key: "", symbols: [] };
     let syms = (g.markets || []).map((m) => m.symbol);
@@ -257,13 +266,20 @@ export function mountLiveToggle() {
   window.addEventListener("tickertone:portfoliochange", () => { if (feedMode === "live") pollYahoo(); });
   window.addEventListener("tickertone:investmentsmode", () => { if (lastRawSnap && feedMode === "live") applyLiveSnapshot(lastRawSnap, true); });
   window.addEventListener("tickertone:regionchange", () => { if (lastRawSnap && feedMode === "live") applyLiveSnapshot(lastRawSnap, true); });
+  window.addEventListener("tickertone:marketswitch", () => { if (lastRawSnap && feedMode === "live") applyLiveSnapshot(lastRawSnap, true); });
 
   function applyLiveSnapshot(alpacaSnap, replay = false) {
     if (!replay) lastRawSnap = alpacaSnap;
     const on = investmentsOn();
     const reg = regionInfo();
     const ov = overlayYahoo(alpacaSnap, { portfolio: portfolioTickers(), investmentsOn: on, quotes: yahooQuotes, regionSymbols: reg.symbols, regionKey: reg.key });
-    const rawSnap = ov.snap;
+    let rawSnap = ov.snap;
+    const msNow = marketSwitch();
+    if (msNow && msNow.regime && rawSnap && ["bullish", "sideways", "falling", "overnight"].includes(msNow.regime) && !investmentsOn() === !msNow.portfolio) {
+      rawSnap = { ...rawSnap, regime: msNow.regime, marketSwitch: msNow.market };
+    } else if (msNow && msNow.regime && rawSnap && msNow.portfolio && ["bullish", "sideways", "falling", "overnight"].includes(msNow.regime)) {
+      rawSnap = { ...rawSnap, regime: msNow.regime, marketSwitch: msNow.market };
+    }
     window.__tickertoneYahooOverlay = { applied: ov.applied, investmentsOn: on, region: reg.key, quotesAt: yahooLastAt, error: yahooError };
     const rt = getRuntime();
     if (!rt || !rt.sim) {
@@ -303,6 +319,7 @@ export function mountLiveToggle() {
 
     // Push into simulator listeners so both Web Audio engine & UI readouts update identically
     rt.sim.paused = true;
+    rt.sim.ttLiveSnap = snap; // paused sim ticks re-emit the live snapshot instead of the simulated one
     for (const listener of rt.sim.listeners) {
       try { listener(snap); } catch {}
     }
@@ -315,6 +332,7 @@ export function mountLiveToggle() {
     liveConnected = false;
     lastRawSnap = null;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    { const rt0 = getRuntime(); if (rt0 && rt0.sim) rt0.sim.ttLiveSnap = null; }
     if (ws) { try { ws.close(); } catch {} ws = null; }
     if (sse) { try { sse.close(); } catch {} sse = null; }
     const rt = getRuntime();
