@@ -1,7 +1,7 @@
 // TickerTone Global Markets UI + regional timbre engine (local, staged — not deployed).
 import {
   SELECTIONS, SELECTION_KEY, SESSIONS, resolveListening, nextHandoff, usSessionState,
-  activeExchanges, formatEt, normalizeSelection,
+  activeExchanges, formatEt, normalizeSelection, DEFAULT_PROXY_URL,
 } from "./global-markets-core.mjs?v=20261219b";
 import { formatPrice } from "./yahoo-live.mjs?v=20261219b";
 
@@ -230,6 +230,60 @@ window.addEventListener("tickertone:yahooquotes", (ev) => {
   if (document.getElementById("ttGmMkts")) update(false);
 });
 
+// US index chips: /api/global carries ^GSPC but not the Nasdaq (^IXIC) or Dow (^DJI) cash indices,
+// and before the 9:30 AM ET cash open those indices are not trading anyway. Fetch the cash indices
+// plus Nasdaq-100 (NQ=F) and Dow (YM=F) futures directly, and show the futures for Nasdaq / Dow
+// outside the regular session (or whenever the cash index has no live quote). S&P 500 is unchanged.
+const US_EXTRA_SYMBOLS = ["^IXIC", "^DJI", "NQ=F", "YM=F"];
+const US_FUTURES = { "^IXIC": "NQ=F", "^DJI": "YM=F" };
+let usExtraQuotes = {};
+function usProxyUrl() {
+  try {
+    const q = new URLSearchParams(location.search).get("proxy");
+    const raw = q || localStorage.getItem("tickertone_proxy_url");
+    if (raw && /^https?:\/\//i.test(raw.trim())) return raw.trim().replace(/\/+$/, "");
+  } catch {}
+  return DEFAULT_PROXY_URL;
+}
+async function pollUsExtras() {
+  if (typeof fetch !== "function") return;
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+  try {
+    const res = await fetch(usProxyUrl() + "/api/quotes?symbols=" + encodeURIComponent(US_EXTRA_SYMBOLS.join(",")), ctrl ? { signal: ctrl.signal } : {});
+    if (!res.ok) return;
+    const data = await res.json();
+    const next = { ...usExtraQuotes };
+    for (const q of (data && data.quotes) || []) if (q && q.symbol && Number.isFinite(q.price)) next[q.symbol] = q;
+    usExtraQuotes = next;
+    if (document.getElementById("ttGmMkts")) update(false);
+  } catch {
+    // Keep the last good futures quotes; the next poll retries.
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+function mergedQuotes() {
+  return { ...usExtraQuotes, ...yahooQuotes, ...usExtraQuotes };
+}
+// Returns { symbol, quote, futures } to display for a market chip.
+function displayQuoteFor(m, now) {
+  const all = mergedQuotes();
+  const fut = US_FUTURES[m.symbol];
+  const cash = all[m.symbol];
+  const hasCash = cash && Number.isFinite(cash.price);
+  if (fut) {
+    const fq = all[fut];
+    const hasFut = fq && Number.isFinite(fq.price);
+    if (hasFut && (usSessionState(now) !== "us_regular" || !hasCash)) return { symbol: fut, quote: fq, futures: true };
+  }
+  return { symbol: m.symbol, quote: cash, futures: false };
+}
+if (typeof window !== "undefined") {
+  pollUsExtras();
+  setInterval(pollUsExtras, 30000);
+}
+
 function feedLabel() {
   const on = document.querySelector("#feedSeg button.on");
   return on ? (on.dataset.feed === "live" ? "live" : "sim") : "unknown";
@@ -266,13 +320,14 @@ function update(announce) {
       s.className = "tt-gm-mkt" + (open ? " open" : "");
       s.textContent = m.name;
       const sm = document.createElement("small");
-      const q = yahooQuotes[m.symbol];
-      let txt = m.symbol + (open ? " · open" : "");
+      const d = displayQuoteFor(m, now);
+      const q = d.quote;
+      let txt = d.symbol + (d.futures ? " · futures" : open ? " · open" : "");
       if (q && Number.isFinite(q.price)) {
         const ch = Number.isFinite(q.changePct) ? q.changePct : null;
         txt += " · " + formatPrice(q.price) + (ch === null ? "" : " " + (ch > 0 ? "+" : "") + ch.toFixed(2) + "%");
         s.classList.add(ch === null || ch === 0 ? "flat" : ch > 0 ? "up" : "down");
-        s.title = (q.name || m.name) + " · Yahoo Finance" + (q.marketState ? " · " + q.marketState : "");
+        s.title = (d.futures ? m.name + " futures · " : "") + (q.name || m.name) + " · Yahoo Finance" + (q.marketState ? " · " + q.marketState : "");
       }
       sm.textContent = txt;
       s.appendChild(sm);
