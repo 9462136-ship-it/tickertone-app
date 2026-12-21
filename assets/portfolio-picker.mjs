@@ -251,7 +251,7 @@ function mount() {
     </div>
     <form class="tt-portfolio-form" id="ttPfForm" autocomplete="off">
       <div class="tt-pf-search">
-        <input id="ttPfInput" name="ticker" maxlength="40" placeholder="Add symbol or name, e.g. Home Depot" aria-label="Add ticker symbol or company name" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ttPfSuggest" />
+        <input id="ttPfInput" name="ticker" maxlength="40" placeholder="Add ticker or name" aria-label="Add ticker symbol or company name" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ttPfSuggest" />
         <ul class="tt-pf-suggest" id="ttPfSuggest" role="listbox" aria-label="Live Yahoo Finance matches" hidden></ul>
       </div>
       <button type="submit" id="ttPfAdd">Add</button>

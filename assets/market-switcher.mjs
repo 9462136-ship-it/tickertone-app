@@ -6,7 +6,8 @@
 
 import {
   MARKETS, normalizeMarket, marketById, loadMarket, saveMarket, summarizeMarket, buildOverride, endpointFor,
-} from "./market-switcher-core.mjs?v=20261220b";
+} from "./market-switcher-core.mjs?v=20261221a";
+import { marketRegime, marketStats } from "./genre-styles.mjs?v=20261221a";
 import { DEFAULT_PROXY_URL, fetchJson } from "./yahoo-live.mjs?v=20261219b";
 
 const POLL_MS = 15000;
@@ -15,6 +16,7 @@ let summary = null;
 let timer = null;
 let lastError = null;
 let fetchSeq = 0;
+const summaryCache = {}; // last good live read per market, so a switch is musically instant
 
 function proxyBase() {
   try {
@@ -35,6 +37,16 @@ function investmentsOn() { return !!(window.__tickertoneInvestments && window.__
 function publish() {
   const ps = portfolioState();
   const ov = buildOverride(market, summary, { portfolioSymbols: ps.symbols, portfolioCustomized: ps.customized });
+  // Each market plays its OWN live regime from its own move; never inherit another session's overnight/sideways.
+  if (summary && (Number.isFinite(summary.changePct) || summary.apiRegime)) {
+    ov.regime = marketRegime(Number.isFinite(summary.changePct) ? summary.changePct : null, summary.apiRegime);
+  }
+  ov.pending = !summary;
+  if (summary) {
+    const st = marketStats(summary.symbols || []);
+    ov.dispersion = st.dispersion;
+    ov.open = st.open;
+  }
   ov.updatedAt = Date.now();
   ov.error = lastError;
   ov.quotes = summary ? summary.symbols : [];
@@ -51,6 +63,7 @@ async function fetchMarket() {
     const data = await fetchJson(url, { timeoutMs: 9000 });
     if (seq !== fetchSeq) return;
     summary = summarizeMarket(data);
+    summaryCache[market] = summary;
     lastError = null;
   } catch (e) {
     if (seq !== fetchSeq) return;
@@ -74,7 +87,7 @@ function syncGlobalMarkets() {
 function setMarket(id, { persist = true, sync = true } = {}) {
   market = normalizeMarket(id);
   if (persist) { let s = null; try { s = localStorage; } catch {} saveMarket(s, market); }
-  summary = null;
+  summary = summaryCache[market] || null; // instant: reuse this market's last live read while the fresh one loads
   if (sync) { syncInvestmentsToggle(); syncGlobalMarkets(); }
   renderPills();
   publish();
@@ -148,6 +161,11 @@ function mount() {
   const genre = document.getElementById("ttGenre");
   if (genre) topbar.insertBefore(hero, genre); else topbar.appendChild(hero);
   hero.querySelector("#ttListenLive").addEventListener("click", listenLive);
+  const pillRow = hero.querySelector("#ttMarkets");
+  const markEnd = () => pillRow.classList.toggle("tt-at-end", pillRow.scrollLeft + pillRow.clientWidth >= pillRow.scrollWidth - 2);
+  pillRow.addEventListener("scroll", markEnd, { passive: true });
+  window.addEventListener("resize", markEnd);
+  setTimeout(markEnd, 0);
   hero.querySelector("#ttMarkets").addEventListener("click", (ev) => {
     const b = ev.target.closest("button[data-market]");
     if (b) setMarket(b.dataset.market);

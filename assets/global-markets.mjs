@@ -297,6 +297,73 @@ function update(announce) {
   const detail = { selection, session: r.session, region: r.region, sessionName: r.sessionName, markets: r.markets, timbre: r.timbre.id, timbreApplied: applied, sunSession: r.sunSession, feed };
   window.__tickertoneGlobalMarkets = detail;
   if (announce || prevRegion !== r.region) window.dispatchEvent(new CustomEvent("tickertone:regionchange", { detail }));
+  syncToMarketSwitch();
+}
+
+// Keep this card in step with the top Market Switcher, including markets this card has no
+// button for (Crypto, Commodities, FX, My Sample Portfolio). Display only: no regionchange
+// event is fired, so the live tape routing owned by the switcher is untouched.
+const SWITCH_LABELS = { us: "US", europe: "Europe", asia: "Asia", crypto: "Crypto", commodities: "Commodities", fx: "FX", portfolio: "My Sample Portfolio" };
+let switchQuoteMap = {};
+let chipsOverridden = false;
+function syncToMarketSwitch() {
+  const ms = typeof window !== "undefined" ? window.__tickertoneMarketSwitch : null;
+  if (!ms || !ms.market || !document.getElementById("ttGlobalMarkets")) return;
+  const m = ms.market;
+  const label = m === "portfolio" ? (ms.label || SWITCH_LABELS.portfolio) : (SWITCH_LABELS[m] || ms.label || m);
+  const hasButton = ["us", "europe", "asia"].includes(m);
+  document.querySelectorAll("#ttGlobalMarkets button[data-region]").forEach((b) => {
+    const on = hasButton ? b.dataset.region === m : false;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const sess = document.getElementById("ttGmSession");
+  if (sess) sess.textContent = "Listening to · " + label;
+  for (const q of ms.quotes || []) if (q && q.symbol) switchQuoteMap[q.symbol] = q;
+  const mk = document.getElementById("ttGmMkts");
+  if (hasButton && chipsOverridden) {
+    // Returning from Crypto / Commodities / FX / Portfolio: rebuild the card's own market chips.
+    chipsOverridden = false;
+    update(false);
+    return;
+  }
+  if (mk && !hasButton) {
+    chipsOverridden = true;
+    mk.replaceChildren();
+    const list = (ms.quotes && ms.quotes.length ? ms.quotes : (ms.symbols || []).map((sym) => ({ symbol: sym, ...(switchQuoteMap[sym] || {}) })));
+    for (const q of list.slice(0, 10)) {
+      const s = document.createElement("span");
+      const open = String(q.marketState || "").toLowerCase() === "open";
+      s.className = "tt-gm-mkt" + (open ? " open" : "");
+      s.textContent = q.name && q.name !== q.symbol ? q.name.trim() : q.symbol;
+      const sm = document.createElement("small");
+      let txt = q.symbol + (open ? " · open" : "");
+      if (Number.isFinite(q.price)) {
+        const ch = Number.isFinite(q.changePct) ? q.changePct : null;
+        txt += " · " + formatPrice(q.price) + (ch === null ? "" : " " + (ch > 0 ? "+" : "") + ch.toFixed(2) + "%");
+        s.classList.add(ch === null || ch === 0 ? "flat" : ch > 0 ? "up" : "down");
+      }
+      sm.textContent = txt;
+      s.appendChild(sm);
+      mk.appendChild(s);
+    }
+  }
+  const nx = document.getElementById("ttGmNext");
+  if (nx && !hasButton) nx.textContent = "Switched from the Market Switcher at the top";
+  window.__tickertoneGlobalMarkets = { ...window.__tickertoneGlobalMarkets, marketSwitch: m, displayLabel: label };
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("tickertone:marketswitch", () => {
+    const ms = window.__tickertoneMarketSwitch;
+    if (ms && ["us", "europe", "asia"].includes(ms.market) && selection !== ms.market) {
+      // Mirror the regional choice so the card's own state matches too.
+      selection = ms.market;
+      try { localStorage.setItem(SELECTION_KEY, selection); } catch {}
+      update(false);
+      return;
+    }
+    syncToMarketSwitch();
+  });
 }
 
 setInterval(syncExtrasToSolo, 120);

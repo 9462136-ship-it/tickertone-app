@@ -275,10 +275,23 @@ export function mountLiveToggle() {
     const ov = overlayYahoo(alpacaSnap, { portfolio: portfolioTickers(), investmentsOn: on, quotes: yahooQuotes, regionSymbols: reg.symbols, regionKey: reg.key });
     let rawSnap = ov.snap;
     const msNow = marketSwitch();
+    // While a newly selected market's first live read is still loading, keep the current regime
+    // instead of briefly forcing "sideways".
+    if (msNow && msNow.pending && rawSnap) {
+      const keep = (getRuntime() && getRuntime().engine && getRuntime().engine.snapshot && getRuntime().engine.snapshot.regime) || rawSnap.regime;
+      rawSnap = { ...rawSnap, regime: keep, marketSwitch: msNow.market };
+    } else
     if (msNow && msNow.regime && rawSnap && ["bullish", "sideways", "falling", "overnight"].includes(msNow.regime) && !investmentsOn() === !msNow.portfolio) {
       rawSnap = { ...rawSnap, regime: msNow.regime, marketSwitch: msNow.market };
     } else if (msNow && msNow.regime && rawSnap && msNow.portfolio && ["bullish", "sideways", "falling", "overnight"].includes(msNow.regime)) {
       rawSnap = { ...rawSnap, regime: msNow.regime, marketSwitch: msNow.market };
+    }
+    if (msNow && rawSnap && !msNow.pending && Number.isFinite(msNow.changePct)) {
+      const disp = Number.isFinite(msNow.dispersion) ? msNow.dispersion : Math.abs(msNow.changePct) * 0.5;
+      const motion = Math.min(1, Math.abs(msNow.changePct) / 2.5) * 0.6 + Math.min(1, disp / 2) * 0.4;
+      const baseAtr = Number.isFinite(rawSnap.atr) ? rawSnap.atr : 1.15;
+      const baseVix = Number.isFinite(rawSnap.vix) ? rawSnap.vix : 15.4;
+      rawSnap = { ...rawSnap, atr: baseAtr * 0.45 + (0.7 + motion * 2.8) * 0.55, vix: baseVix * 0.45 + (12 + motion * 22) * 0.55, marketChangePct: msNow.changePct };
     }
     window.__tickertoneYahooOverlay = { applied: ov.applied, investmentsOn: on, region: reg.key, quotesAt: yahooLastAt, error: yahooError };
     const rt = getRuntime();

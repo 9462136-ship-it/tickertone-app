@@ -114,3 +114,30 @@ button:active { transform: scale(0.94); }
   body::before, .play.live { animation: none; }
   button, .tt-market-pill, .tt-genre-select { transition: none; }
 }
+
+/* ---- Pass 3 polish (Dec 20 2026) ---- */
+/* 1) Phones: the tall header (transport, Listen Live, market pills, genre) scrolls away with the
+      page instead of sticking and covering ~40% of the screen. Tablets keep the sticky header. */
+@media (max-width: 640px) {
+  .topbar { position: relative !important; top: auto !important; }
+}
+
+/* 3) Scroll hint: fade the right edge of the horizontally scrollable market pill row on narrow screens. */
+@media (max-width: 720px) {
+  .tt-markets {
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 44px), rgba(0,0,0,0.15) 100%);
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 44px), rgba(0,0,0,0.15) 100%);
+  }
+  .tt-markets.tt-at-end {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+/* 5) Touch targets >= 44px on phones, tablets and coarse pointers. */
+@media (max-width: 1024px), (pointer: coarse) {
+  .tt-portfolio-chip button { width: 44px !important; height: 44px !important; min-width: 44px; min-height: 44px; }
+  .tt-pf-preset { min-height: 44px !important; }
+  .tt-proxy-input { min-height: 44px !important; padding: 10px 12px !important; font-size: 16px !important; }
+  #ttPfInput { min-height: 44px; }
+}
