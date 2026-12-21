@@ -6,8 +6,8 @@
 
 import {
   MARKETS, normalizeMarket, marketById, loadMarket, saveMarket, summarizeMarket, buildOverride, endpointFor,
-} from "./market-switcher-core.mjs?v=20261221a";
-import { marketRegime, marketStats } from "./genre-styles.mjs?v=20261221a";
+} from "./market-switcher-core.mjs?v=20261221b";
+import { marketRegime, marketStats } from "./genre-styles.mjs?v=20261221b";
 import { DEFAULT_PROXY_URL, fetchJson } from "./yahoo-live.mjs?v=20261219b";
 
 const POLL_MS = 15000;

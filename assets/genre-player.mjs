@@ -14,7 +14,8 @@ import {
   GENRES, CROSSFADE_SECONDS, normalizeGenre, normalizeRegime, resolveStyle, activeStyleText,
   loadGenre, saveGenre, volatilityOf, styleParams, arrangementPlan, crossfadeCurves, crossfadePlan,
   marketAudioProfile, marketStats, marketRegime,
-} from "./genre-styles.mjs?v=20261221a";
+} from "./genre-styles.mjs?v=20261221b";
+import { cuePlan } from "./volume-surge-core.mjs?v=20261221b";
 
 // ---------------- oscillator registry (for per-market key transposition) ----------------
 const pitched = new Set();
@@ -153,7 +154,11 @@ function buildStage(engine) {
   marketBus.connect(marketTone); marketTone.connect(mix);
   if (!feeders.has(dest)) feeders.set(dest, new Set());
   allDestSets.push(feeders.get(dest));
-  const s = { ctx, dest, input, mix, glue, limiter, chains, marketBus, engine, current: null, previous: null, fadeUntil: 0, spliced: [], outNodes: [ceiling] };
+  // Passive output meter (no audible effect) used to confirm the output never clips.
+  const meter = ctx.createAnalyser();
+  meter.fftSize = 2048;
+  ceiling.connect(meter);
+  const s = { ctx, dest, input, mix, glue, limiter, meter, chains, marketBus, engine, current: null, previous: null, fadeUntil: 0, spliced: [], outNodes: [ceiling] };
   spliceStage(s);
   return s;
 }
@@ -882,6 +887,76 @@ if (typeof window !== "undefined") {
     scheduleMarketAccent(lastHarmony);
   });
 }
+// ---------------- volume surge directional cue ----------------
+// Plays through stage.mix -> glue compressor -> limiter -> ceiling, so it can never clip.
+const surgeCueLog = [];
+// Peak of the final output (after limiter + ceiling) since the last call.
+function outputPeak() {
+  if (!stage || !stage.meter) return null;
+  const buf = new Float32Array(stage.meter.fftSize);
+  stage.meter.getFloatTimeDomainData(buf);
+  let p = 0;
+  for (const v of buf) p = Math.max(p, Math.abs(v));
+  return p;
+}
+
+function playSurgeCue(direction, meta = {}) {
+  try {
+    if (direction !== "up" && direction !== "down") return { played: false, reason: "direction" };
+    if (!ensureStage() || !stage) return { played: false, reason: "no_audio" };
+    const ctx = stage.ctx;
+    const engine = stage.engine;
+    if (ctx.state !== "running") return { played: false, reason: "suspended" };
+    if (!engine.playing || engine.muted) return { played: false, reason: "not_listening" };
+    const chord = chordTones(lastHarmony);
+    const plan = cuePlan(direction, { chord, keyShift });
+    if (!stage.surgeBus) {
+      const bus = ctx.createGain();
+      bus.gain.value = 0.9;
+      bus.connect(stage.mix);
+      stage.surgeBus = bus;
+    }
+    const t0 = ctx.currentTime + 0.03;
+    for (const n of plan.notes) {
+      const t = t0 + n.at;
+      const o = ctx.createOscillator();
+      o.type = n.type;
+      o.frequency.value = n.freq;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = n.cutoff;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(n.peak, t + (direction === "down" ? 0.03 : 0.008));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + n.dur);
+      o.connect(lp); lp.connect(g); g.connect(stage.surgeBus);
+      if (direction === "up") {
+        // bell-like shimmer partial
+        const h = ctx.createOscillator();
+        h.type = "sine";
+        h.frequency.value = n.freq * 2.76;
+        const hg = ctx.createGain();
+        hg.gain.setValueAtTime(0.0001, t);
+        hg.gain.exponentialRampToValueAtTime(n.peak * 0.18, t + 0.006);
+        hg.gain.exponentialRampToValueAtTime(0.0001, t + n.dur * 0.5);
+        h.connect(hg); hg.connect(stage.surgeBus);
+        h.start(t); h.stop(t + n.dur * 0.5 + 0.05);
+      }
+      o.start(t); o.stop(t + n.dur + 0.05);
+    }
+    const entry = { direction, symbol: meta.symbol || null, ratio: meta.ratio ?? null, at: Date.now(), freqs: plan.notes.map((n) => +n.freq.toFixed(1)) };
+    surgeCueLog.push(entry);
+    if (surgeCueLog.length > 50) surgeCueLog.shift();
+    if (typeof window !== "undefined") {
+      window.__tickertoneSurgeCues = surgeCueLog.slice();
+      window.dispatchEvent(new CustomEvent("tickertone:surgecue", { detail: entry }));
+    }
+    return { played: true, ...entry };
+  } catch (e) {
+    return { played: false, reason: String((e && e.message) || e) };
+  }
+}
+
 // ---------------- UI ----------------
 const CSS = `
 .tt-genre { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; width: 100%; box-sizing: border-box; margin-top: 2px; }
@@ -1043,4 +1118,4 @@ if (typeof document !== "undefined") {
   else whenReady();
 }
 
-export { setGenre };
+export { setGenre, playSurgeCue, outputPeak };
