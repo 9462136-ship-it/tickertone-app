@@ -4,8 +4,8 @@
 // pulsing badge on portfolio chips, desk ticker tags and market tape boxes, and asks the
 // genre player to sound a rising chime (up) or low drop (down) on each new surge.
 
-import { collectSurges, activeSurges, SurgeCueGate, badgeText, badgeClass } from "./volume-surge-core.mjs?v=20261221b";
-import { playSurgeCue, outputPeak } from "./genre-player.mjs?v=20261221b";
+import { collectSurges, activeSurges, SurgeCueGate, badgeText, badgeClass } from "./volume-surge-core.mjs?v=20261221c";
+import { playSurgeCue, outputPeak } from "./genre-player.mjs?v=20261221c";
 
 const DEFAULT_PROXY_URL = "https://tickertone-proxy.onrender.com";
 const POLL_MS = 15000;

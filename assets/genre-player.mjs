@@ -14,8 +14,8 @@ import {
   GENRES, CROSSFADE_SECONDS, normalizeGenre, normalizeRegime, resolveStyle, activeStyleText,
   loadGenre, saveGenre, volatilityOf, styleParams, arrangementPlan, crossfadeCurves, crossfadePlan,
   marketAudioProfile, marketStats, marketRegime,
-} from "./genre-styles.mjs?v=20261221b";
-import { cuePlan } from "./volume-surge-core.mjs?v=20261221b";
+} from "./genre-styles.mjs?v=20261221c";
+import { cuePlan } from "./volume-surge-core.mjs?v=20261221c";
 
 // ---------------- oscillator registry (for per-market key transposition) ----------------
 const pitched = new Set();
@@ -891,6 +891,23 @@ if (typeof window !== "undefined") {
 // Plays through stage.mix -> glue compressor -> limiter -> ceiling, so it can never clip.
 const surgeCueLog = [];
 // Peak of the final output (after limiter + ceiling) since the last call.
+// Passive spectrum tap for the Live Sound Stage visualizer: stage.mix -> analyser (never routed
+// onward, so it has no audible effect). Created lazily on first request.
+function getMixAnalyser() {
+  if (!stage) { try { ensureStage(); } catch {} }
+  if (!stage) return null;
+  if (!stage.eqTap) {
+    const an = stage.ctx.createAnalyser();
+    an.fftSize = 2048;
+    an.smoothingTimeConstant = 0.7;
+    an.minDecibels = -92;
+    an.maxDecibels = -12;
+    stage.mix.connect(an);
+    stage.eqTap = an;
+  }
+  return stage.eqTap;
+}
+
 function outputPeak() {
   if (!stage || !stage.meter) return null;
   const buf = new Float32Array(stage.meter.fftSize);
@@ -1118,4 +1135,4 @@ if (typeof document !== "undefined") {
   else whenReady();
 }
 
-export { setGenre, playSurgeCue, outputPeak };
+export { setGenre, playSurgeCue, outputPeak, getMixAnalyser };
